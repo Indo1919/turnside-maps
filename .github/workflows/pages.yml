@@ -1,0 +1,47 @@
+# Publishes the Turnside presentation to GitHub Pages.
+# The site itself travels as a release: site.tar.gz split into parts (site.tar.gz.part-aa, -ab, ...) plus
+# site.tar.gz.sha256. Publishing a release (or running this workflow by hand) downloads the newest release,
+# checks the archive against its checksum, unpacks it and deploys it.
+name: Deploy to GitHub Pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download and unpack the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'site.tar.gz.*' --dir parts
+          ls -l parts
+          cat parts/site.tar.gz.part-* > site.tar.gz
+          echo "$(cat parts/site.tar.gz.sha256)  site.tar.gz" | sha256sum -c -
+          mkdir -p _site
+          tar -xzf site.tar.gz -C _site
+          touch _site/.nojekyll
+          du -sh _site
+          find _site -type f | wc -l
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
